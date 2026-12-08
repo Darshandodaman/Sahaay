@@ -23,9 +23,9 @@ app.get('/', (req, res) => {
 // Routes (We will uncomment these as we create each file)
 app.use('/api/auth', require('./routers/authRoutes'));
 app.use('/api/workers', require('./routers/workerRoutes'));
-// app.use('/api/bookings', require('./routers/bookingRoutes'));
+app.use('/api/bookings', require('./routers/bookingRoutes'));
 app.use('/api/admin', require('./routers/adminRoutes'));
-// app.use('/api/reviews', require('./routers/reviewRoutes'));
+app.use('/api/reviews', require('./routers/reviewRoutes'));
 
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
