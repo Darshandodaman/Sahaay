@@ -6,7 +6,12 @@ const WorkerProfile = require('../models/WorkerProfile');
 // @route   POST /api/reviews
 const addReview = async (req, res) => {
   try {
-    const { bookingId, workerProfileId, rating, comment } = req.body;
+    const { bookingId, rating, comment } = req.body;
+
+    const booking = await Booking.findById(bookingId);
+    if (!booking) {
+      return res.status(404).json({ message: 'Booking not found' });
+    }
 
     const existingReview = await Review.findOne({ booking: bookingId });
     if (existingReview) {
@@ -14,22 +19,34 @@ const addReview = async (req, res) => {
     }
 
     const review = await Review.create({
-      booking: bookingId,
+      booking: booking._id,
       household: req.user._id,
-      workerProfile: workerProfileId,
+      worker: booking.worker,
+      workerProfile: booking.workerProfile,
       rating: Number(rating),
       comment: comment || '',
     });
 
     // Update worker average rating & review count
-    const reviews = await Review.find({ workerProfile: workerProfileId });
+    const reviews = await Review.find({ worker: booking.worker });
     const avgRating =
       reviews.reduce((sum, item) => sum + item.rating, 0) / reviews.length;
 
-    await WorkerProfile.findByIdAndUpdate(workerProfileId, {
-      rating: avgRating.toFixed(1),
-      numReviews: reviews.length,
-    });
+    const workerProfileId = booking.workerProfile || req.body.workerProfileId;
+    if (workerProfileId) {
+      await WorkerProfile.findByIdAndUpdate(workerProfileId, {
+        rating: Number(avgRating.toFixed(1)),
+        numReviews: reviews.length,
+      });
+    } else {
+      await WorkerProfile.findOneAndUpdate(
+        { user: booking.worker },
+        {
+          rating: Number(avgRating.toFixed(1)),
+          numReviews: reviews.length,
+        }
+      );
+    }
 
     res.status(201).json(review);
   } catch (error) {
@@ -41,7 +58,9 @@ const addReview = async (req, res) => {
 // @route   GET /api/reviews/:workerId
 const getWorkerReviews = async (req, res) => {
   try {
-    const reviews = await Review.find({ workerProfile: req.params.workerId })
+    const reviews = await Review.find({
+      $or: [{ worker: req.params.workerId }, { workerProfile: req.params.workerId }],
+    })
       .populate('household', 'name')
       .sort({ createdAt: -1 });
 

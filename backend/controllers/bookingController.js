@@ -6,27 +6,22 @@ const mongoose = require('mongoose');
 // @route   POST /api/bookings
 const createBooking = async (req, res) => {
   try {
-    const { workerProfileId, workerId, scheduledDate, timeSlot, address, notes } = req.body;
-    const requestedWorkerId = workerProfileId || workerId;
-    const missingFields = [];
+    const workerProfileId = req.body.workerProfileId || req.body.workerId || req.body.worker;
+    const scheduledDate = req.body.scheduledDate || req.body.date || req.body.serviceDate;
+    const timeSlot = req.body.timeSlot || req.body.slot;
+    const address = req.body.address || req.body.location;
+    const issueDescription = req.body.issueDescription || req.body.description || req.body.notes || '';
 
-    if (!requestedWorkerId) missingFields.push('worker');
-    if (typeof scheduledDate !== 'string' || !scheduledDate.trim()) missingFields.push('scheduledDate');
-    if (typeof timeSlot !== 'string' || !timeSlot.trim()) missingFields.push('timeSlot');
-    if (typeof address !== 'string' || !address.trim()) missingFields.push('address');
-    if (missingFields.length) {
-      return res.status(400).json({
-        message: `Please provide the following required booking fields: ${missingFields.join(', ')}`,
-      });
+    if (!workerProfileId || !scheduledDate || !timeSlot || !address) {
+      return res.status(400).json({ message: 'Please fill in all required booking fields' });
     }
 
-    if (!mongoose.isValidObjectId(requestedWorkerId)) {
-      return res.status(400).json({ message: 'The selected worker is invalid. Please choose a worker again.' });
+    // Support looking up by either WorkerProfile._id OR User._id
+    let workerProfile = await WorkerProfile.findById(workerProfileId).populate('user', 'name');
+    if (!workerProfile) {
+      workerProfile = await WorkerProfile.findOne({ user: workerProfileId }).populate('user', 'name');
     }
 
-    const workerProfile = await WorkerProfile.findOne({
-      $or: [{ _id: requestedWorkerId }, { user: requestedWorkerId }],
-    }).populate('user', 'name');
     if (!workerProfile || !workerProfile.user) {
       return res.status(404).json({ message: 'Worker profile not found' });
     }
@@ -42,10 +37,10 @@ const createBooking = async (req, res) => {
       worker: workerProfile.user._id,
       workerProfile: workerProfile._id,
       category: workerProfile.category,
-      scheduledDate: scheduledDate.trim(),
-      timeSlot: timeSlot.trim(),
-      address: address.trim(),
-      notes: typeof notes === 'string' ? notes.trim() : '',
+      scheduledDate,
+      timeSlot,
+      address,
+      issueDescription,
       amount: workerProfile.hourlyRate,
     });
 
