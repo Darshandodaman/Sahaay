@@ -1,154 +1,321 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import API from '../../api/axios';
-import { Star, MapPin, Briefcase, IndianRupee } from 'lucide-react';
+
+const TIME_SLOTS = [
+  '09:00 AM - 11:00 AM',
+  '11:00 AM - 01:00 PM',
+  '02:00 PM - 04:00 PM',
+  '04:00 PM - 06:00 PM',
+  '06:00 PM - 08:00 PM',
+];
 
 const BrowseWorkers = () => {
+  const navigate = useNavigate();
   const [workers, setWorkers] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [selectedCategory, setSelectedCategory] = useState('');
-  const [serviceArea, setServiceArea] = useState('');
   const [loading, setLoading] = useState(true);
+
+  // Search, Filter & Sort state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('');
+  const [selectedCity, setSelectedCity] = useState('');
+  const [sortBy, setSortBy] = useState('rating');
 
   // Booking modal state
   const [selectedWorker, setSelectedWorker] = useState(null);
-  const [bookingForm, setBookingForm] = useState({
+  const [bookedSlots, setBookedSlots] = useState([]);
+  const [loadingSlots, setLoadingSlots] = useState(false);
+  const [bookingError, setBookingError] = useState('');
+  const [bookingLoading, setBookingLoading] = useState(false);
+  const [bookingData, setBookingData] = useState({
     scheduledDate: '',
-    timeSlot: '09:00 AM - 11:00 AM',
+    timeSlot: TIME_SLOTS[0],
     address: '',
-    notes: '',
+    issueDescription: '',
   });
-  const [bookingMsg, setBookingMsg] = useState('');
 
-  const fetchWorkers = async () => {
-    setLoading(true);
+  // Reviews modal state
+  const [reviewsWorker, setReviewsWorker] = useState(null);
+  const [workerReviews, setWorkerReviews] = useState([]);
+  const [loadingReviews, setLoadingReviews] = useState(false);
+
+  useEffect(() => {
+    const fetchInitialData = async () => {
+      try {
+        const [workersRes, categoriesRes] = await Promise.all([
+          API.get('/workers'),
+          API.get('/workers/categories').catch(() => ({ data: [] })),
+        ]);
+        setWorkers(workersRes.data || []);
+        setCategories(categoriesRes.data || []);
+      } catch (error) {
+        console.error(error);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchInitialData();
+  }, []);
+
+  // Fetch booked slots whenever worker or date changes
+  useEffect(() => {
+    const fetchBookedSlots = async () => {
+      if (!selectedWorker || !bookingData.scheduledDate) {
+        setBookedSlots([]);
+        return;
+      }
+
+      setLoadingSlots(true);
+      try {
+        const { data } = await API.get(
+          `/bookings/booked-slots/${selectedWorker._id}?date=${bookingData.scheduledDate}`
+        );
+        const taken = data || [];
+        setBookedSlots(taken);
+
+        // Auto-select the first available slot if current selection is taken
+        if (taken.includes(bookingData.timeSlot)) {
+          const firstFree = TIME_SLOTS.find((slot) => !taken.includes(slot));
+          if (firstFree) {
+            setBookingData((prev) => ({ ...prev, timeSlot: firstFree }));
+          }
+        }
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setLoadingSlots(false);
+      }
+    };
+
+    fetchBookedSlots();
+  }, [selectedWorker, bookingData.scheduledDate]);
+
+  // Unique city/location list from available workers
+  const cities = useMemo(() => {
+    const unique = new Set(
+      workers.map((w) => (w.city || w.location || '').trim()).filter(Boolean)
+    );
+    return Array.from(unique);
+  }, [workers]);
+
+  // Unique category names (fallback if /workers/categories returns empty)
+  const categoryOptions = useMemo(() => {
+    if (categories.length > 0) {
+      return categories.map((c) => (typeof c === 'object' ? c.name : c));
+    }
+    const unique = new Set(
+      workers
+        .map((w) => (typeof w.category === 'object' ? w.category?.name : w.category))
+        .filter(Boolean)
+    );
+    return Array.from(unique);
+  }, [categories, workers]);
+
+  // Filtered & sorted workers list
+  const filteredWorkers = useMemo(() => {
+    return workers
+      .filter((w) => {
+        const catName = typeof w.category === 'object' ? w.category?.name : w.category;
+        const workerCity = (w.city || w.location || '').trim();
+        const name = (w.user?.name || w.name || '').toLowerCase();
+        const bio = (w.bio || '').toLowerCase();
+        const q = searchQuery.toLowerCase().trim();
+
+        const matchesCategory = !selectedCategory || catName === selectedCategory;
+        const matchesCity =
+          !selectedCity || workerCity.toLowerCase() === selectedCity.toLowerCase();
+        const matchesQuery =
+          !q ||
+          name.includes(q) ||
+          bio.includes(q) ||
+          workerCity.toLowerCase().includes(q) ||
+          (catName || '').toLowerCase().includes(q);
+
+        return matchesCategory && matchesCity && matchesQuery;
+      })
+      .sort((a, b) => {
+        if (sortBy === 'price_low') return (a.hourlyRate || 0) - (b.hourlyRate || 0);
+        if (sortBy === 'experience') return (b.experience || 0) - (a.experience || 0);
+        return (b.rating || 0) - (a.rating || 0);
+      });
+  }, [workers, searchQuery, selectedCategory, selectedCity, sortBy]);
+
+  const openBookingModal = (worker) => {
+    setSelectedWorker(worker);
+    setBookedSlots([]);
+    setBookingError('');
+    setBookingData({
+      scheduledDate: '',
+      timeSlot: TIME_SLOTS[0],
+      address: '',
+      issueDescription: '',
+    });
+  };
+
+  const openReviewsModal = async (worker) => {
+    setReviewsWorker(worker);
+    setWorkerReviews([]);
+    setLoadingReviews(true);
     try {
-      const params = {};
-      if (selectedCategory) params.category = selectedCategory;
-      if (serviceArea) params.serviceArea = serviceArea;
-
-      const { data } = await API.get('/workers', { params });
-      setWorkers(data);
-    } catch (error) {
-      console.error(error);
+      const targetId = worker.user?._id || worker._id;
+      const { data } = await API.get(`/reviews/${targetId}`);
+      setWorkerReviews(data || []);
+    } catch (err) {
+      console.error(err);
     } finally {
-      setLoading(false);
+      setLoadingReviews(false);
     }
   };
 
-  useEffect(() => {
-    API.get('/admin/categories').then(({ data }) => setCategories(data)).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    fetchWorkers();
-  }, [selectedCategory, serviceArea]);
-
-  const handleBookSubmit = async (e) => {
+  const handleBookingSubmit = async (e) => {
     e.preventDefault();
-    setBookingMsg('');
+    if (bookedSlots.includes(bookingData.timeSlot)) {
+      setBookingError('This time slot is already booked. Please choose another slot.');
+      return;
+    }
+
+    setBookingError('');
+    setBookingLoading(true);
+
     try {
       await API.post('/bookings', {
         workerProfileId: selectedWorker._id,
-        scheduledDate: bookingForm.scheduledDate,
-        timeSlot: bookingForm.timeSlot,
-        address: bookingForm.address.trim(),
-        notes: bookingForm.notes.trim(),
+        scheduledDate: bookingData.scheduledDate,
+        timeSlot: bookingData.timeSlot,
+        address: bookingData.address,
+        issueDescription: bookingData.issueDescription,
       });
-      setBookingMsg('Booking request sent successfully!');
-      setTimeout(() => {
-        setSelectedWorker(null);
-        setBookingMsg('');
-        setBookingForm({ scheduledDate: '', timeSlot: '09:00 AM - 11:00 AM', address: '', notes: '' });
-      }, 1200);
+
+      setSelectedWorker(null);
+      navigate('/household/bookings');
     } catch (err) {
-      setBookingMsg(err.response?.data?.message || 'Booking failed');
+      setBookingError(err.response?.data?.message || 'Booking failed');
+    } finally {
+      setBookingLoading(false);
     }
   };
+
+  const todayStr = new Date().toISOString().split('T')[0];
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-8">
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-slate-800">Find Trusted Local Workers</h1>
-        <p className="text-slate-500 text-sm">Browse verified professionals near you and book instantly</p>
+        <p className="text-sm text-slate-500">
+          Browse verified professionals near you and book instant home services.
+        </p>
       </div>
 
-      {/* Filters */}
-      <div className="bg-white p-4 rounded-xl shadow-sm mb-6 flex flex-col sm:flex-row gap-4">
+      {/* Search, Category, City & Sort Bar */}
+      <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 mb-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search name, skill, or area..."
+          className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500"
+        />
+
         <select
           value={selectedCategory}
           onChange={(e) => setSelectedCategory(e.target.value)}
-          className="border border-slate-300 rounded-lg px-3 py-2 text-sm flex-1"
+          className="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"
         >
           <option value="">All Service Categories</option>
-          {categories.map((cat) => (
-            <option key={cat._id} value={cat.name}>
-              {cat.name}
+          {categoryOptions.map((cat) => (
+            <option key={cat} value={cat}>
+              {cat}
             </option>
           ))}
         </select>
 
-        <input
-          type="text"
-          placeholder="Filter by locality / city (e.g. Hubli)"
-          value={serviceArea}
-          onChange={(e) => setServiceArea(e.target.value)}
-          className="border border-slate-300 rounded-lg px-3 py-2 text-sm flex-1"
-        />
+        <select
+          value={selectedCity}
+          onChange={(e) => setSelectedCity(e.target.value)}
+          className="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"
+        >
+          <option value="">All Locations / Areas</option>
+          {cities.map((city) => (
+            <option key={city} value={city}>
+              {city}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value)}
+          className="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"
+        >
+          <option value="rating">Sort: Highest Rated</option>
+          <option value="price_low">Sort: Lowest Price</option>
+          <option value="experience">Sort: Most Experienced</option>
+        </select>
       </div>
 
-      {/* Worker Grid */}
+      {/* Workers Grid */}
       {loading ? (
         <p className="text-slate-500">Loading available workers...</p>
-      ) : workers.length === 0 ? (
-        <div className="bg-white p-8 rounded-xl text-center text-slate-500">
-          No verified workers found matching your filters right now.
+      ) : filteredWorkers.length === 0 ? (
+        <div className="bg-white p-8 rounded-xl text-center text-slate-500 border border-slate-200">
+          No workers match your current filters. Try clearing the search or location filter.
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {workers.map((worker) => (
-            <div key={worker._id} className="bg-white rounded-xl shadow-sm border border-slate-200 p-5 flex flex-col justify-between">
-              <div>
-                <div className="flex justify-between items-start mb-2">
-                  <div>
-                    <h3 className="text-lg font-bold text-slate-800">{worker.user?.name}</h3>
-                    <span className="inline-block bg-amber-100 text-amber-800 text-xs font-semibold px-2.5 py-0.5 rounded-full">
-                      {worker.category}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1 text-sm font-semibold text-amber-600">
-                    <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-                    <span>{worker.ratingAverage || 'New'}</span>
-                  </div>
-                </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {filteredWorkers.map((worker) => {
+            const catName =
+              typeof worker.category === 'object' ? worker.category?.name : worker.category;
+            const workerName = worker.user?.name || worker.name;
+            const workerLocation = worker.city || worker.location;
 
-                <p className="text-sm text-slate-600 my-3 line-clamp-2">
-                  {worker.bio || 'Experienced local service professional.'}
-                </p>
-
-                <div className="space-y-1.5 text-xs text-slate-500 mb-4">
-                  <div className="flex items-center gap-2">
-                    <MapPin className="w-4 h-4 text-slate-400" />
-                    <span>{worker.serviceArea}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Briefcase className="w-4 h-4 text-slate-400" />
-                    <span>{worker.experienceYears} yrs experience</span>
-                  </div>
-                  <div className="flex items-center gap-2 font-semibold text-slate-700">
-                    <IndianRupee className="w-4 h-4 text-slate-400" />
-                    <span>₹{worker.hourlyRate} / visit</span>
-                  </div>
-                </div>
-              </div>
-
-              <button
-                onClick={() => setSelectedWorker(worker)}
-                className="w-full bg-slate-900 hover:bg-amber-500 hover:text-slate-950 text-white font-semibold py-2 rounded-lg transition cursor-pointer"
+            return (
+              <div
+                key={worker._id}
+                className="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col justify-between gap-4"
               >
-                Book Now
-              </button>
-            </div>
-          ))}
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-lg font-bold text-slate-800">{workerName}</h3>
+                      <span className="inline-block mt-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                        {catName}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => openReviewsModal(worker)}
+                      className="text-xs font-semibold text-amber-600 hover:text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg cursor-pointer"
+                      title="Click to read customer reviews"
+                    >
+                      ⭐ {worker.numReviews > 0 ? `${worker.rating} (${worker.numReviews})` : 'New'}
+                    </button>
+                  </div>
+
+                  {worker.bio && (
+                    <p className="text-sm text-slate-600 mt-3 line-clamp-2">{worker.bio}</p>
+                  )}
+
+                  <div className="mt-3 space-y-1 text-xs text-slate-500">
+                    {workerLocation && <p>📍 {workerLocation}</p>}
+                    <p>💼 {worker.experience || 1} yrs experience</p>
+                    <p className="text-sm font-bold text-slate-800 pt-1">
+                      ₹{worker.hourlyRate} / visit
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => openBookingModal(worker)}
+                  disabled={!worker.isAvailable}
+                  className="w-full bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white font-semibold py-2.5 rounded-lg text-sm cursor-pointer"
+                >
+                  {worker.isAvailable ? 'Book Now' : 'Currently Unavailable'}
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -156,85 +323,166 @@ const BrowseWorkers = () => {
       {selectedWorker && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
-            <h3 className="text-xl font-bold text-slate-800 mb-1">
-              Book {selectedWorker.user?.name}
+            <h3 className="text-lg font-bold text-slate-800">
+              Book {selectedWorker.user?.name || selectedWorker.name}
             </h3>
-            <p className="text-sm text-slate-500 mb-4">
-              {selectedWorker.category} • ₹{selectedWorker.hourlyRate}/visit
+            <p className="text-xs text-slate-500 mb-4">
+              {typeof selectedWorker.category === 'object'
+                ? selectedWorker.category?.name
+                : selectedWorker.category}{' '}
+              • ₹{selectedWorker.hourlyRate}/visit
             </p>
 
-            {bookingMsg && (
-              <div className="bg-amber-50 border border-amber-300 text-amber-900 text-sm p-2.5 rounded-lg mb-3">
-                {bookingMsg}
+            {bookingError && (
+              <div className="bg-amber-50 border border-amber-300 text-amber-900 text-xs rounded-lg p-2.5 mb-3">
+                {bookingError}
               </div>
             )}
 
-            <form onSubmit={handleBookSubmit} className="space-y-3">
+            <form onSubmit={handleBookingSubmit} className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Service Date</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Service Date
+                </label>
                 <input
                   type="date"
+                  min={todayStr}
                   required
-                  value={bookingForm.scheduledDate}
-                  onChange={(e) => setBookingForm({ ...bookingForm, scheduledDate: e.target.value })}
+                  value={bookingData.scheduledDate}
+                  onChange={(e) =>
+                    setBookingData({ ...bookingData, scheduledDate: e.target.value })
+                  }
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Time Slot</label>
+                <div className="flex justify-between items-center mb-1">
+                  <label className="block text-xs font-semibold text-slate-700">Time Slot</label>
+                  {loadingSlots && (
+                    <span className="text-[11px] text-slate-400">Checking availability...</span>
+                  )}
+                </div>
                 <select
-                  required
-                  value={bookingForm.timeSlot}
-                  onChange={(e) => setBookingForm({ ...bookingForm, timeSlot: e.target.value })}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                  value={bookingData.timeSlot}
+                  onChange={(e) => setBookingData({ ...bookingData, timeSlot: e.target.value })}
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"
                 >
-                  <option>09:00 AM - 11:00 AM</option>
-                  <option>11:00 AM - 01:00 PM</option>
-                  <option>02:00 PM - 04:00 PM</option>
-                  <option>04:00 PM - 06:00 PM</option>
+                  {TIME_SLOTS.map((slot) => {
+                    const isTaken = bookedSlots.includes(slot);
+                    return (
+                      <option key={slot} value={slot} disabled={isTaken}>
+                        {slot} {isTaken ? '(Already Booked)' : ''}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Complete Address</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Complete Address
+                </label>
                 <input
                   type="text"
                   required
-                  placeholder="House no, Street, Locality"
-                  value={bookingForm.address}
-                  onChange={(e) => setBookingForm({ ...bookingForm, address: e.target.value })}
+                  placeholder="House no, street, area..."
+                  value={bookingData.address}
+                  onChange={(e) => setBookingData({ ...bookingData, address: e.target.value })}
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Issue Description</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Issue Description
+                </label>
                 <textarea
                   rows="2"
-                  placeholder="Briefly describe what needs fixing..."
-                  value={bookingForm.notes}
-                  onChange={(e) => setBookingForm({ ...bookingForm, notes: e.target.value })}
+                  placeholder="Briefly describe the work needed..."
+                  value={bookingData.issueDescription}
+                  onChange={(e) =>
+                    setBookingData({ ...bookingData, issueDescription: e.target.value })
+                  }
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
                 />
               </div>
 
-              <div className="flex gap-3 pt-2">
+              <div className="flex gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setSelectedWorker(null)}
-                  className="flex-1 border border-slate-300 py-2 rounded-lg text-sm font-medium hover:bg-slate-50 cursor-pointer"
+                  className="flex-1 border border-slate-300 py-2 rounded-lg text-sm font-medium text-slate-700 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 bg-amber-500 hover:bg-amber-600 text-slate-950 font-semibold py-2 rounded-lg text-sm cursor-pointer"
+                  disabled={bookingLoading || bookedSlots.includes(bookingData.timeSlot)}
+                  className="flex-1 bg-amber-500 hover:bg-amber-600 text-slate-950 font-semibold py-2 rounded-lg text-sm cursor-pointer disabled:opacity-50"
                 >
-                  Confirm Booking
+                  {bookingLoading ? 'Booking...' : 'Confirm Booking'}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Worker Reviews Modal */}
+      {reviewsWorker && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-xl max-h-[80vh] flex flex-col">
+            <div className="flex justify-between items-center mb-3">
+              <div>
+                <h3 className="text-lg font-bold text-slate-800">
+                  Reviews for {reviewsWorker.user?.name || reviewsWorker.name}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  ⭐ {reviewsWorker.numReviews > 0 ? `${reviewsWorker.rating} average from ${reviewsWorker.numReviews} review(s)` : 'No ratings yet'}
+                </p>
+              </div>
+              <button
+                onClick={() => setReviewsWorker(null)}
+                className="text-slate-400 hover:text-slate-700 text-lg font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="overflow-y-auto space-y-3 flex-1 pr-1">
+              {loadingReviews ? (
+                <p className="text-sm text-slate-500 py-4 text-center">Loading reviews...</p>
+              ) : workerReviews.length === 0 ? (
+                <p className="text-sm text-slate-500 py-6 text-center">
+                  No written reviews yet for this worker.
+                </p>
+              ) : (
+                workerReviews.map((rev) => (
+                  <div
+                    key={rev._id}
+                    className="border border-slate-200 rounded-lg p-3 bg-slate-50"
+                  >
+                    <div className="flex justify-between items-center mb-1">
+                      <span className="text-xs font-bold text-slate-800">
+                        {rev.household?.name || 'Household Customer'}
+                      </span>
+                      <span className="text-xs font-semibold text-amber-600">
+                        {'⭐'.repeat(rev.rating)} ({rev.rating}/5)
+                      </span>
+                    </div>
+                    {rev.comment && <p className="text-xs text-slate-600">{rev.comment}</p>}
+                  </div>
+                ))
+              )}
+            </div>
+
+            <button
+              onClick={() => setReviewsWorker(null)}
+              className="mt-4 w-full border border-slate-300 py-2 rounded-lg text-sm font-medium text-slate-700 cursor-pointer"
+            >
+              Close
+            </button>
           </div>
         </div>
       )}

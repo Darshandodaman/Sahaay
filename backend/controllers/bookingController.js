@@ -9,8 +9,7 @@ const createBooking = async (req, res) => {
     const scheduledDate = req.body.scheduledDate || req.body.date || req.body.serviceDate;
     const timeSlot = req.body.timeSlot || req.body.slot;
     const address = req.body.address || req.body.location;
-    const issueDescription =
-      req.body.issueDescription || req.body.description || req.body.notes || '';
+    const notes = req.body.notes || req.body.issueDescription || req.body.description || '';
 
     if (!workerProfileId || !scheduledDate || !timeSlot || !address) {
       return res.status(400).json({ message: 'Please fill in all required booking fields' });
@@ -56,7 +55,8 @@ const createBooking = async (req, res) => {
       scheduledDate,
       timeSlot,
       address,
-      issueDescription,
+      notes,
+      issueDescription: notes,
       amount: workerProfile.hourlyRate,
       completionOtp,
     });
@@ -86,6 +86,33 @@ const getMyBookings = async (req, res) => {
       .sort({ createdAt: -1 });
 
     res.json(bookings);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Get already-booked time slots for a worker on a specific date
+// @route   GET /api/bookings/booked-slots/:workerId?date=YYYY-MM-DD
+const getBookedSlots = async (req, res) => {
+  try {
+    const { workerId } = req.params;
+    const { date } = req.query;
+
+    if (!date) {
+      return res.json([]);
+    }
+
+    const workerProfile = await WorkerProfile.findById(workerId);
+    const targetWorkerUserId = workerProfile ? workerProfile.user : workerId;
+
+    const bookings = await Booking.find({
+      worker: targetWorkerUserId,
+      scheduledDate: date,
+      status: { $in: ['Pending', 'Accepted'] },
+    }).select('timeSlot');
+
+    const bookedSlots = bookings.map((b) => b.timeSlot);
+    res.json(bookedSlots);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -135,5 +162,6 @@ const updateBookingStatus = async (req, res) => {
 module.exports = {
   createBooking,
   getMyBookings,
+  getBookedSlots,
   updateBookingStatus,
 };
