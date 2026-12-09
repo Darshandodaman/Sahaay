@@ -45,6 +45,11 @@ const bookingSchema = new mongoose.Schema(
       enum: ['Pending', 'Accepted', 'Rejected', 'Completed', 'Cancelled'],
       default: 'Pending',
     },
+    // Add this inside your bookingSchema object in backend/models/Booking.js
+    completionOtp: {
+      type: String,
+      required: true,
+    },
   },
   { timestamps: true }
 );

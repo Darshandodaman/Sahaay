@@ -37,7 +37,17 @@ const WorkerDashboard = () => {
 
   const handleStatusUpdate = async (bookingId, status) => {
     try {
-      await API.patch(`/bookings/${bookingId}/status`, { status });
+      const payload = { status };
+
+      if (status === 'Completed') {
+        const enteredOtp = window.prompt(
+          'Enter the 4-digit Completion PIN from the household:'
+        );
+        if (!enteredOtp) return;
+        payload.otp = enteredOtp.trim();
+      }
+
+      await API.patch(`/bookings/${bookingId}/status`, payload);
       fetchData();
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to update booking');
@@ -55,7 +65,9 @@ const WorkerDashboard = () => {
         <div className="bg-amber-50 border border-amber-300 p-6 rounded-xl mb-6 flex justify-between items-center">
           <div>
             <h2 className="font-bold text-amber-900">Complete Your Worker Profile First</h2>
-            <p className="text-sm text-amber-800">Households cannot see or book you until you set up your service profile.</p>
+            <p className="text-sm text-amber-800">
+              Households cannot see or book you until you set up your service profile.
+            </p>
           </div>
           <Link
             to="/worker/profile"
@@ -102,7 +114,10 @@ const WorkerDashboard = () => {
       ) : (
         <div className="space-y-4">
           {bookings.map((b) => (
-            <div key={b._id} className="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col sm:flex-row justify-between gap-4">
+            <div
+              key={b._id}
+              className="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col sm:flex-row justify-between gap-4"
+            >
               <div>
                 <div className="flex items-center gap-3 mb-1">
                   <h3 className="font-bold text-lg text-slate-800">{b.household?.name}</h3>
@@ -115,7 +130,11 @@ const WorkerDashboard = () => {
                   Date & Slot: <span className="font-medium">{b.scheduledDate}</span> ({b.timeSlot})
                 </p>
                 <p className="text-sm text-slate-500">Address: {b.address}</p>
-                {b.notes && <p className="text-xs text-slate-500 mt-1">Issue: {b.notes}</p>}
+                {(b.issueDescription || b.notes) && (
+                  <p className="text-xs text-slate-500 mt-1">
+                    Issue: {b.issueDescription || b.notes}
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-col justify-between items-end gap-2">

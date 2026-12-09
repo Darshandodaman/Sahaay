@@ -36,7 +36,7 @@ const MyBookings = () => {
 
   const handleCancel = async (id) => {
     try {
-      await API.patch(`/bookings/${id}/cancel`);
+      await API.patch(`/bookings/${id}/status`, { status: 'Cancelled' });
       fetchBookings();
     } catch (err) {
       alert(err.response?.data?.message || 'Could not cancel booking');
@@ -71,11 +71,20 @@ const MyBookings = () => {
       ) : (
         <div className="space-y-4">
           {bookings.map((b) => (
-            <div key={b._id} className="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col sm:flex-row justify-between gap-4">
+            <div
+              key={b._id}
+              className="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col sm:flex-row justify-between gap-4"
+            >
               <div>
                 <div className="flex items-center gap-3 mb-1">
-                  <h3 className="font-bold text-lg text-slate-800">{b.category}</h3>
-                  <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${statusColors[b.status]}`}>
+                  <h3 className="font-bold text-lg text-slate-800">
+                    {typeof b.category === 'object' ? b.category?.name : b.category}
+                  </h3>
+                  <span
+                    className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+                      statusColors[b.status] || 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
                     {b.status}
                   </span>
                 </div>
@@ -86,7 +95,20 @@ const MyBookings = () => {
                   When: {b.scheduledDate} | {b.timeSlot}
                 </p>
                 <p className="text-sm text-slate-500">Address: {b.address}</p>
-                {b.notes && <p className="text-xs text-slate-400 mt-1">Note: {b.notes}</p>}
+                {(b.issueDescription || b.notes) && (
+                  <p className="text-xs text-slate-400 mt-1">
+                    Note: {b.issueDescription || b.notes}
+                  </p>
+                )}
+
+                {['Pending', 'Accepted'].includes(b.status) && b.completionOtp && (
+                  <div className="mt-2 inline-flex items-center gap-2 rounded-lg bg-amber-50 border border-amber-300 px-3 py-1 text-xs text-amber-900">
+                    <span>Service Completion PIN:</span>
+                    <strong className="tracking-widest text-sm font-bold text-amber-700">
+                      {b.completionOtp}
+                    </strong>
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-col justify-between items-end">
