@@ -146,7 +146,10 @@ const getVerifiedWorkers = async (req, res) => {
 // @route   GET /api/workers/categories
 const getWorkerCategories = async (req, res) => {
   try {
-    const categories = await Category.find().sort({ name: 1 });
+    // case-insensitive A-Z ("cleaner" sorts next to "Carpenter", not after "Plumber")
+    const categories = await Category.find()
+      .collation({ locale: 'en', strength: 2 })
+      .sort({ name: 1 });
     res.json(categories);
   } catch (error) {
     res.status(500).json({ message: error.message });

@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import API from '../../api/axios';
 import { paymentStatusColors } from '../../utils/payment';
+import { notifyCategoriesChanged } from '../../hooks/useCategories';
 
 const sosStatusColors = {
   Active: 'bg-red-100 text-red-700',
@@ -51,6 +52,15 @@ const AdminDashboard = () => {
     }
   };
 
+  const fetchCategories = async () => {
+    try {
+      const { data } = await API.get('/admin/categories');
+      setCategories(data || []);
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
   const fetchAllAdminData = async () => {
     try {
       const [statsRes, workersRes, usersRes, catRes, bookingsRes] = await Promise.all([
@@ -75,8 +85,11 @@ const AdminDashboard = () => {
 
   useEffect(() => {
     fetchAllAdminData();
-    // Check for new SOS alerts every 10 seconds
-    const timer = setInterval(fetchSosAlerts, 10000);
+    // Check for new SOS alerts (and category changes made by other admins) every 10 seconds
+    const timer = setInterval(() => {
+      fetchSosAlerts();
+      fetchCategories();
+    }, 10000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount, then poll
   }, []);
@@ -92,6 +105,10 @@ const AdminDashboard = () => {
 
   const openSos = sosAlerts.filter((a) => a.status !== 'Resolved');
   const visibleSos = showResolvedSos ? sosAlerts : openSos;
+
+  // ---- Category manager feedback ----
+  const [categoryMsg, setCategoryMsg] = useState(null); // { type: 'success' | 'error', text }
+  const [savingCategory, setSavingCategory] = useState(false);
 
   // ---- Table filters ----
   const [workerFilters, setWorkerFilters] = useState({ q: '', category: '', status: '' });
@@ -112,8 +129,16 @@ const AdminDashboard = () => {
   };
   const sameText = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
-  const workerCategories = useMemo(() => uniqueValues(workers.map((w) => w.category)), [workers]);
-  const bookingServices = useMemo(() => uniqueValues(bookings.map((b) => b.category)), [bookings]);
+  // Filter options = every created category + any older value still used by workers/bookings
+  const categoryNames = useMemo(() => categories.map((c) => c.name), [categories]);
+  const workerCategories = useMemo(
+    () => uniqueValues([...categoryNames, ...workers.map((w) => w.category)]),
+    [categoryNames, workers]
+  );
+  const bookingServices = useMemo(
+    () => uniqueValues([...categoryNames, ...bookings.map((b) => b.category)]),
+    [categoryNames, bookings]
+  );
 
   const filteredWorkers = useMemo(
     () =>
@@ -179,22 +204,44 @@ const AdminDashboard = () => {
 
   const handleAddCategory = async (e) => {
     e.preventDefault();
-    if (!newCategory.trim()) return;
+    const name = newCategory.trim();
+    if (!name) {
+      setCategoryMsg({ type: 'error', text: 'Enter a category name first.' });
+      return;
+    }
+    setSavingCategory(true);
+    setCategoryMsg(null);
     try {
-      await API.post('/admin/categories', { name: newCategory.trim() });
+      const { data } = await API.post('/admin/categories', { name });
       setNewCategory('');
-      fetchAllAdminData();
+      setCategoryMsg({
+        type: 'success',
+        text: `"${data.name}" created. It is now live in all category filters and worker profiles.`,
+      });
+      await fetchCategories();
+      notifyCategoriesChanged();
     } catch (err) {
-      alert(err.response?.data?.message || 'Error adding category');
+      setCategoryMsg({ type: 'error', text: err.response?.data?.message || 'Error adding category' });
+    } finally {
+      setSavingCategory(false);
     }
   };
 
-  const handleDeleteCategory = async (id) => {
+  const handleDeleteCategory = async (cat) => {
+    const warning =
+      cat.workerCount > 0
+        ? `${cat.workerCount} worker(s) use "${cat.name}". They keep their profile, but "${cat.name}" will no longer appear as a choice. Delete it?`
+        : `Delete the category "${cat.name}"?`;
+    if (!window.confirm(warning)) return;
+
+    setCategoryMsg(null);
     try {
-      await API.delete(`/admin/categories/${id}`);
-      fetchAllAdminData();
+      const { data } = await API.delete(`/admin/categories/${cat._id}`);
+      setCategoryMsg({ type: 'success', text: data.message || 'Category deleted' });
+      await fetchCategories();
+      notifyCategoriesChanged();
     } catch (err) {
-      alert('Error deleting category');
+      setCategoryMsg({ type: 'error', text: err.response?.data?.message || 'Error deleting category' });
     }
   };
 
@@ -362,32 +409,57 @@ const AdminDashboard = () => {
 
       {/* Service Categories Manager */}
       <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
-        <h2 className="text-lg font-bold text-slate-800 mb-3">Service Categories</h2>
-        <form onSubmit={handleAddCategory} className="flex gap-3 mb-4 max-w-md">
+        <div className="flex items-baseline justify-between gap-3 mb-3">
+          <h2 className="text-lg font-bold text-slate-800">Service Categories</h2>
+          <span className="text-xs text-slate-500">{categories.length} categories · live everywhere</span>
+        </div>
+        <form onSubmit={handleAddCategory} className="flex gap-3 mb-3 max-w-md">
           <input
             type="text"
+            maxLength={40}
             placeholder="e.g., Electrician, Plumber, Cleaner"
             value={newCategory}
-            onChange={(e) => setNewCategory(e.target.value)}
+            onChange={(e) => {
+              setNewCategory(e.target.value);
+              if (categoryMsg) setCategoryMsg(null);
+            }}
             className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm"
           />
           <button
             type="submit"
-            className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-semibold px-4 py-2 rounded-lg text-sm cursor-pointer"
+            disabled={savingCategory}
+            className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-semibold px-4 py-2 rounded-lg text-sm cursor-pointer disabled:opacity-50"
           >
-            Add
+            {savingCategory ? 'Adding...' : 'Add'}
           </button>
         </form>
+
+        {categoryMsg && (
+          <div
+            className={`text-sm p-2.5 rounded-lg mb-3 border max-w-md ${
+              categoryMsg.type === 'success'
+                ? 'bg-green-50 text-green-700 border-green-200'
+                : 'bg-red-50 text-red-600 border-red-200'
+            }`}
+          >
+            {categoryMsg.text}
+          </div>
+        )}
 
         <div className="flex flex-wrap gap-2">
           {categories.map((cat) => (
             <span
               key={cat._id}
+              title={`${cat.workerCount || 0} worker(s) in this category`}
               className="inline-flex items-center gap-2 bg-slate-100 text-slate-800 text-sm px-3 py-1 rounded-full"
             >
               {cat.name}
+              {cat.workerCount > 0 && (
+                <span className="text-[11px] font-semibold text-slate-500">({cat.workerCount})</span>
+              )}
               <button
-                onClick={() => handleDeleteCategory(cat._id)}
+                onClick={() => handleDeleteCategory(cat)}
+                title={`Delete ${cat.name}`}
                 className="text-red-500 hover:text-red-700 font-bold cursor-pointer"
               >
                 ×

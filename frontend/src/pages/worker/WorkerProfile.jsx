@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import API from '../../api/axios';
 import { CheckCircle, Clock } from 'lucide-react';
 import { WORK_TYPES, SKILL_LEVELS } from '../../utils/types';
+import useCategories from '../../hooks/useCategories';
 
 const WorkerProfile = () => {
   const [formData, setFormData] = useState({
@@ -13,17 +14,18 @@ const WorkerProfile = () => {
     workType: 'One-time Visit',
     skillLevel: 'Skilled',
   });
-  const [categories, setCategories] = useState([]);
+  const { categories } = useCategories(); // live list (new admin categories appear automatically)
   const [isVerified, setIsVerified] = useState(false);
   const [hasProfile, setHasProfile] = useState(false);
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    API.get('/admin/categories')
-      .then(({ data }) => setCategories(data))
-      .catch(() => {});
+  // keep the worker's saved category selectable even if the admin later removed it
+  const savedCategoryMissing =
+    formData.category &&
+    !categories.some((c) => c.name.toLowerCase() === formData.category.trim().toLowerCase());
 
+  useEffect(() => {
     API.get('/workers/me')
       .then(({ data }) => {
         setHasProfile(true);
@@ -99,6 +101,7 @@ const WorkerProfile = () => {
                 className="w-full border border-slate-300 rounded-lg px-3 py-2"
               >
                 <option value="">Select a category</option>
+                {savedCategoryMissing && <option value={formData.category}>{formData.category}</option>}
                 {categories.map((c) => (
                   <option key={c._id} value={c.name}>
                     {c.name}

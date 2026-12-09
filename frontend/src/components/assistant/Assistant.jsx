@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MessageCircle, X, Mic, MicOff, Send, Volume2, VolumeX } from 'lucide-react';
-import API from '../../api/axios';
 import { useAuth } from '../../context/AuthContext';
+import useCategories from '../../hooks/useCategories';
 import { getAssistantReply } from '../../utils/assistantBrain';
 import { OPEN_SOS_EVENT } from '../common/SosButton';
 
@@ -40,7 +40,7 @@ const Assistant = () => {
   const [language, setLanguage] = useState('en-IN');
   const [listening, setListening] = useState(false);
   const [voiceReplies, setVoiceReplies] = useState(true);
-  const [categories, setCategories] = useState([]);
+  const { categories } = useCategories(); // live, so new admin categories are understood too
   const [messages, setMessages] = useState([
     {
       from: 'bot',
@@ -50,12 +50,6 @@ const Assistant = () => {
 
   const recognitionRef = useRef(null);
   const listEndRef = useRef(null);
-
-  useEffect(() => {
-    API.get('/workers/categories')
-      .then(({ data }) => setCategories(data || []))
-      .catch(() => {});
-  }, []);
 
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: 'smooth' });

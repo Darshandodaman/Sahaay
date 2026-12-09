@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import API from '../../api/axios';
 import { useAuth } from '../../context/AuthContext';
+import useCategories from '../../hooks/useCategories';
 import DemoPaymentModal from '../../components/common/DemoPaymentModal';
 import { splitAmount, ADVANCE_PERCENT } from '../../utils/payment';
 import { WORK_TYPES, SKILL_LEVELS } from '../../utils/types';
@@ -31,7 +32,7 @@ const BrowseWorkers = () => {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const [workers, setWorkers] = useState([]);
-  const [categories, setCategories] = useState([]);
+  const { categoryNames } = useCategories(); // live list (updates when admin adds a category)
   const [loading, setLoading] = useState(true);
 
   // Search, Filter & Sort state (can be pre-filled from the URL, e.g. by the assistant)
@@ -66,12 +67,8 @@ const BrowseWorkers = () => {
   useEffect(() => {
     const fetchInitialData = async () => {
       try {
-        const [workersRes, categoriesRes] = await Promise.all([
-          API.get('/workers'),
-          API.get('/workers/categories').catch(() => ({ data: [] })),
-        ]);
+        const workersRes = await API.get('/workers');
         setWorkers(workersRes.data || []);
-        setCategories(categoriesRes.data || []);
       } catch (error) {
         console.error(error);
       } finally {
@@ -139,18 +136,20 @@ const BrowseWorkers = () => {
     return Array.from(unique);
   }, [workers]);
 
-  // Unique category names (fallback if /workers/categories returns empty)
+  // All admin-created categories + any older category a worker still uses (case-insensitive unique)
   const categoryOptions = useMemo(() => {
-    if (categories.length > 0) {
-      return categories.map((c) => (typeof c === 'object' ? c.name : c));
-    }
-    const unique = new Set(
-      workers
-        .map((w) => (typeof w.category === 'object' ? w.category?.name : w.category))
-        .filter(Boolean)
-    );
-    return Array.from(unique);
-  }, [categories, workers]);
+    const seen = new Map();
+    [
+      ...categoryNames,
+      ...workers.map((w) => (typeof w.category === 'object' ? w.category?.name : w.category)),
+    ]
+      .filter(Boolean)
+      .forEach((name) => {
+        const key = name.trim().toLowerCase();
+        if (!seen.has(key)) seen.set(key, name.trim());
+      });
+    return [...seen.values()].sort((a, b) => a.localeCompare(b));
+  }, [categoryNames, workers]);
 
   // Filtered & sorted workers list
   const filteredWorkers = useMemo(() => {

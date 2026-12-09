@@ -101,27 +101,47 @@ const toggleBlockUser = async (req, res) => {
 // @route   POST /api/admin/categories
 const createCategory = async (req, res) => {
   try {
-    const { name, description } = req.body;
+    const name = String(req.body.name || '').trim().replace(/\s+/g, ' ');
+    const description = String(req.body.description || '').trim();
     if (!name) return res.status(400).json({ message: 'Category name is required' });
+    if (name.length > 40) {
+      return res.status(400).json({ message: 'Category name must be 40 characters or less' });
+    }
 
     const exists = await Category.findOne({
       name: { $regex: `^${escapeRegex(name)}$`, $options: 'i' },
     });
-    if (exists) return res.status(400).json({ message: 'Category already exists' });
+    if (exists) return res.status(400).json({ message: `"${exists.name}" already exists` });
 
     const category = await Category.create({ name, description });
-    res.status(201).json(category);
+    res.status(201).json({ ...category.toObject(), workerCount: 0 });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
 
-// @desc    Get all service categories
+// Number of worker profiles per category (case-insensitive), e.g. { plumber: 3 }
+const workerCountsByCategory = async () => {
+  const rows = await WorkerProfile.aggregate([
+    { $group: { _id: { $toLower: { $trim: { input: '$category' } } }, count: { $sum: 1 } } },
+  ]);
+  return Object.fromEntries(rows.map((r) => [r._id, r.count]));
+};
+
+// @desc    Get all service categories (with how many workers use each)
 // @route   GET /api/admin/categories
 const getCategories = async (req, res) => {
   try {
-    const categories = await Category.find().sort({ name: 1 });
-    res.json(categories);
+    const [categories, counts] = await Promise.all([
+      Category.find().collation({ locale: 'en', strength: 2 }).sort({ name: 1 }),
+      workerCountsByCategory(),
+    ]);
+    res.json(
+      categories.map((c) => ({
+        ...c.toObject(),
+        workerCount: counts[c.name.trim().toLowerCase()] || 0,
+      }))
+    );
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -131,8 +151,11 @@ const getCategories = async (req, res) => {
 // @route   DELETE /api/admin/categories/:id
 const deleteCategory = async (req, res) => {
   try {
-    await Category.findByIdAndDelete(req.params.id);
-    res.json({ message: 'Category deleted' });
+    const category = await Category.findByIdAndDelete(req.params.id);
+    if (!category) {
+      return res.status(404).json({ message: 'Category not found' });
+    }
+    res.json({ message: `"${category.name}" deleted` });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
