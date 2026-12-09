@@ -12,6 +12,10 @@ const bookingSchema = new mongoose.Schema(
       ref: 'User',
       required: true,
     },
+    workerProfile: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'WorkerProfile',
+    },
     category: {
       type: String,
       required: true,

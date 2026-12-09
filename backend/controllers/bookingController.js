@@ -1,17 +1,32 @@
 const Booking = require('../models/Booking');
 const WorkerProfile = require('../models/WorkerProfile');
+const mongoose = require('mongoose');
 
 // @desc    Create a new booking (Household only)
 // @route   POST /api/bookings
 const createBooking = async (req, res) => {
   try {
-    const { workerProfileId, scheduledDate, timeSlot, address, issueDescription } = req.body;
+    const { workerProfileId, workerId, scheduledDate, timeSlot, address, notes } = req.body;
+    const requestedWorkerId = workerProfileId || workerId;
+    const missingFields = [];
 
-    if (!workerProfileId || !scheduledDate || !timeSlot || !address) {
-      return res.status(400).json({ message: 'Please fill in all required booking fields' });
+    if (!requestedWorkerId) missingFields.push('worker');
+    if (typeof scheduledDate !== 'string' || !scheduledDate.trim()) missingFields.push('scheduledDate');
+    if (typeof timeSlot !== 'string' || !timeSlot.trim()) missingFields.push('timeSlot');
+    if (typeof address !== 'string' || !address.trim()) missingFields.push('address');
+    if (missingFields.length) {
+      return res.status(400).json({
+        message: `Please provide the following required booking fields: ${missingFields.join(', ')}`,
+      });
     }
 
-    const workerProfile = await WorkerProfile.findById(workerProfileId).populate('user', 'name');
+    if (!mongoose.isValidObjectId(requestedWorkerId)) {
+      return res.status(400).json({ message: 'The selected worker is invalid. Please choose a worker again.' });
+    }
+
+    const workerProfile = await WorkerProfile.findOne({
+      $or: [{ _id: requestedWorkerId }, { user: requestedWorkerId }],
+    }).populate('user', 'name');
     if (!workerProfile || !workerProfile.user) {
       return res.status(404).json({ message: 'Worker profile not found' });
     }
@@ -27,10 +42,10 @@ const createBooking = async (req, res) => {
       worker: workerProfile.user._id,
       workerProfile: workerProfile._id,
       category: workerProfile.category,
-      scheduledDate,
-      timeSlot,
-      address,
-      issueDescription: issueDescription || '',
+      scheduledDate: scheduledDate.trim(),
+      timeSlot: timeSlot.trim(),
+      address: address.trim(),
+      notes: typeof notes === 'string' ? notes.trim() : '',
       amount: workerProfile.hourlyRate,
     });
 
@@ -66,7 +81,7 @@ const getMyBookings = async (req, res) => {
 const updateBookingStatus = async (req, res) => {
   try {
     const { status } = req.body;
-    const allowedStatuses = ['pending', 'accepted', 'rejected', 'completed', 'cancelled'];
+    const allowedStatuses = ['Pending', 'Accepted', 'Rejected', 'Completed', 'Cancelled'];
 
     if (!allowedStatuses.includes(status)) {
       return res.status(400).json({ message: 'Invalid booking status' });

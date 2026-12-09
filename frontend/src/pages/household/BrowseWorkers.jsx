@@ -13,7 +13,7 @@ const BrowseWorkers = () => {
   const [selectedWorker, setSelectedWorker] = useState(null);
   const [bookingForm, setBookingForm] = useState({
     scheduledDate: '',
-    timeSlot: '10:00 AM - 12:00 PM',
+    timeSlot: '09:00 AM - 11:00 AM',
     address: '',
     notes: '',
   });
@@ -48,15 +48,17 @@ const BrowseWorkers = () => {
     setBookingMsg('');
     try {
       await API.post('/bookings', {
-        workerId: selectedWorker.user._id,
-        category: selectedWorker.category,
-        ...bookingForm,
+        workerProfileId: selectedWorker._id,
+        scheduledDate: bookingForm.scheduledDate,
+        timeSlot: bookingForm.timeSlot,
+        address: bookingForm.address.trim(),
+        notes: bookingForm.notes.trim(),
       });
       setBookingMsg('Booking request sent successfully!');
       setTimeout(() => {
         setSelectedWorker(null);
         setBookingMsg('');
-        setBookingForm({ scheduledDate: '', timeSlot: '10:00 AM - 12:00 PM', address: '', notes: '' });
+        setBookingForm({ scheduledDate: '', timeSlot: '09:00 AM - 11:00 AM', address: '', notes: '' });
       }, 1200);
     } catch (err) {
       setBookingMsg(err.response?.data?.message || 'Booking failed');
@@ -182,6 +184,7 @@ const BrowseWorkers = () => {
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Time Slot</label>
                 <select
+                  required
                   value={bookingForm.timeSlot}
                   onChange={(e) => setBookingForm({ ...bookingForm, timeSlot: e.target.value })}
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
