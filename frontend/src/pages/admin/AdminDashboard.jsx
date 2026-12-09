@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import API from '../../api/axios';
 import { paymentStatusColors } from '../../utils/payment';
 
@@ -7,6 +7,20 @@ const sosStatusColors = {
   Acknowledged: 'bg-yellow-100 text-yellow-800',
   Resolved: 'bg-green-100 text-green-700',
 };
+
+// "Showing X of Y" line with a clear button, used above each filtered table
+const FilterSummary = ({ shown, total, onClear, active }) => (
+  <div className="flex items-center justify-between text-xs text-slate-500 mb-3">
+    <span>
+      Showing {shown} of {total}
+    </span>
+    {active && (
+      <button onClick={onClear} className="text-amber-600 hover:text-amber-700 font-semibold cursor-pointer">
+        Clear filters
+      </button>
+    )}
+  </div>
+);
 
 const AdminDashboard = () => {
   const [stats, setStats] = useState({
@@ -78,6 +92,72 @@ const AdminDashboard = () => {
 
   const openSos = sosAlerts.filter((a) => a.status !== 'Resolved');
   const visibleSos = showResolvedSos ? sosAlerts : openSos;
+
+  // ---- Table filters ----
+  const [workerFilters, setWorkerFilters] = useState({ q: '', category: '', status: '' });
+  const [bookingFilters, setBookingFilters] = useState({ q: '', service: '', status: '', payment: '' });
+  const [userFilters, setUserFilters] = useState({ q: '', role: '', status: '' });
+
+  const includesText = (q, ...values) =>
+    !q || values.some((v) => String(v || '').toLowerCase().includes(q.toLowerCase().trim()));
+
+  // unique values, case-insensitive ("cleaner" and "Cleaner" count once)
+  const uniqueValues = (items) => {
+    const seen = new Map();
+    items.filter(Boolean).forEach((v) => {
+      const key = String(v).trim().toLowerCase();
+      if (!seen.has(key)) seen.set(key, String(v).trim());
+    });
+    return [...seen.values()].sort((a, b) => a.localeCompare(b));
+  };
+  const sameText = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
+  const workerCategories = useMemo(() => uniqueValues(workers.map((w) => w.category)), [workers]);
+  const bookingServices = useMemo(() => uniqueValues(bookings.map((b) => b.category)), [bookings]);
+
+  const filteredWorkers = useMemo(
+    () =>
+      workers.filter((w) => {
+        const { q, category, status } = workerFilters;
+        return (
+          includesText(q, w.user?.name, w.serviceArea, w.category) &&
+          (!category || sameText(w.category, category)) &&
+          (!status || (status === 'Verified' ? w.isVerified : !w.isVerified))
+        );
+      }),
+    [workers, workerFilters]
+  );
+
+  const filteredBookings = useMemo(
+    () =>
+      bookings.filter((b) => {
+        const { q, service, status, payment } = bookingFilters;
+        return (
+          includesText(q, b.household?.name, b.worker?.name, b.address, b.scheduledDate) &&
+          (!service || sameText(b.category, service)) &&
+          (!status || b.status === status) &&
+          (!payment || (b.paymentStatus || 'Unpaid') === payment)
+        );
+      }),
+    [bookings, bookingFilters]
+  );
+
+  const filteredUsers = useMemo(
+    () =>
+      users.filter((u) => {
+        const { q, role, status } = userFilters;
+        return (
+          includesText(q, u.name, u.email, u.phone) &&
+          (!role || u.role === role) &&
+          (!status || (status === 'Blocked' ? u.isBlocked : !u.isBlocked))
+        );
+      }),
+    [users, userFilters]
+  );
+
+  const filterInputClass =
+    'border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500';
+  const filterSelectClass = 'border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white';
 
   const handleVerifyWorker = async (profileId, isVerified) => {
     try {
@@ -320,6 +400,44 @@ const AdminDashboard = () => {
       {/* Worker Verification Table */}
       <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 overflow-x-auto">
         <h2 className="text-lg font-bold text-slate-800 mb-4">Worker Verification Queue</h2>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
+          <input
+            type="text"
+            placeholder="Search name, area or category..."
+            value={workerFilters.q}
+            onChange={(e) => setWorkerFilters({ ...workerFilters, q: e.target.value })}
+            className={filterInputClass}
+          />
+          <select
+            value={workerFilters.category}
+            onChange={(e) => setWorkerFilters({ ...workerFilters, category: e.target.value })}
+            className={filterSelectClass}
+          >
+            <option value="">All Categories</option>
+            {workerCategories.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <select
+            value={workerFilters.status}
+            onChange={(e) => setWorkerFilters({ ...workerFilters, status: e.target.value })}
+            className={filterSelectClass}
+          >
+            <option value="">All Statuses</option>
+            <option value="Pending">Pending</option>
+            <option value="Verified">Verified</option>
+          </select>
+        </div>
+        <FilterSummary
+          shown={filteredWorkers.length}
+          total={workers.length}
+          active={Object.values(workerFilters).some(Boolean)}
+          onClear={() => setWorkerFilters({ q: '', category: '', status: '' })}
+        />
+
         <table className="w-full text-left text-sm">
           <thead>
             <tr className="border-b border-slate-200 text-slate-500">
@@ -332,7 +450,14 @@ const AdminDashboard = () => {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {workers.map((w) => (
+            {filteredWorkers.length === 0 && (
+              <tr>
+                <td colSpan="6" className="py-6 text-center text-slate-500">
+                  No workers match these filters.
+                </td>
+              </tr>
+            )}
+            {filteredWorkers.map((w) => (
               <tr key={w._id}>
                 <td className="py-3 font-medium text-slate-800">{w.user?.name}</td>
                 <td className="py-3">{w.category}</td>
@@ -376,6 +501,58 @@ const AdminDashboard = () => {
         {bookings.length === 0 ? (
           <p className="text-sm text-slate-500">No bookings yet.</p>
         ) : (
+          <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
+            <input
+              type="text"
+              placeholder="Search household, worker, date..."
+              value={bookingFilters.q}
+              onChange={(e) => setBookingFilters({ ...bookingFilters, q: e.target.value })}
+              className={filterInputClass}
+            />
+            <select
+              value={bookingFilters.service}
+              onChange={(e) => setBookingFilters({ ...bookingFilters, service: e.target.value })}
+              className={filterSelectClass}
+            >
+              <option value="">All Services</option>
+              {bookingServices.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+            <select
+              value={bookingFilters.status}
+              onChange={(e) => setBookingFilters({ ...bookingFilters, status: e.target.value })}
+              className={filterSelectClass}
+            >
+              <option value="">All Booking Statuses</option>
+              {['Pending', 'Accepted', 'Completed', 'Rejected', 'Cancelled'].map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+            <select
+              value={bookingFilters.payment}
+              onChange={(e) => setBookingFilters({ ...bookingFilters, payment: e.target.value })}
+              className={filterSelectClass}
+            >
+              <option value="">All Payment Statuses</option>
+              {['Unpaid', 'Advance Paid', 'Fully Paid', 'Refunded'].map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </div>
+          <FilterSummary
+            shown={filteredBookings.length}
+            total={bookings.length}
+            active={Object.values(bookingFilters).some(Boolean)}
+            onClear={() => setBookingFilters({ q: '', service: '', status: '', payment: '' })}
+          />
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 text-slate-500">
@@ -389,7 +566,14 @@ const AdminDashboard = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {bookings.map((b) => (
+              {filteredBookings.length === 0 && (
+                <tr>
+                  <td colSpan="7" className="py-6 text-center text-slate-500">
+                    No bookings match these filters.
+                  </td>
+                </tr>
+              )}
+              {filteredBookings.map((b) => (
                 <tr key={b._id}>
                   <td className="py-3 font-medium text-slate-800">
                     {b.household?.name}
@@ -417,12 +601,48 @@ const AdminDashboard = () => {
               ))}
             </tbody>
           </table>
+          </>
         )}
       </div>
 
       {/* User Management Table */}
       <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 overflow-x-auto">
         <h2 className="text-lg font-bold text-slate-800 mb-4">Registered Users</h2>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
+          <input
+            type="text"
+            placeholder="Search name, email or phone..."
+            value={userFilters.q}
+            onChange={(e) => setUserFilters({ ...userFilters, q: e.target.value })}
+            className={filterInputClass}
+          />
+          <select
+            value={userFilters.role}
+            onChange={(e) => setUserFilters({ ...userFilters, role: e.target.value })}
+            className={filterSelectClass}
+          >
+            <option value="">All Roles</option>
+            <option value="household">Household</option>
+            <option value="worker">Worker</option>
+          </select>
+          <select
+            value={userFilters.status}
+            onChange={(e) => setUserFilters({ ...userFilters, status: e.target.value })}
+            className={filterSelectClass}
+          >
+            <option value="">All Statuses</option>
+            <option value="Active">Active</option>
+            <option value="Blocked">Blocked</option>
+          </select>
+        </div>
+        <FilterSummary
+          shown={filteredUsers.length}
+          total={users.length}
+          active={Object.values(userFilters).some(Boolean)}
+          onClear={() => setUserFilters({ q: '', role: '', status: '' })}
+        />
+
         <table className="w-full text-left text-sm">
           <thead>
             <tr className="border-b border-slate-200 text-slate-500">
@@ -434,7 +654,14 @@ const AdminDashboard = () => {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {users.map((u) => (
+            {filteredUsers.length === 0 && (
+              <tr>
+                <td colSpan="5" className="py-6 text-center text-slate-500">
+                  No users match these filters.
+                </td>
+              </tr>
+            )}
+            {filteredUsers.map((u) => (
               <tr key={u._id}>
                 <td className="py-3 font-medium text-slate-800">{u.name}</td>
                 <td className="py-3">{u.email}</td>
