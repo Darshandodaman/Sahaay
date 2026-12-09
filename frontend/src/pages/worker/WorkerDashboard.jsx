@@ -7,6 +7,12 @@ const WorkerDashboard = () => {
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  // OTP Modal state for completing jobs
+  const [otpBookingId, setOtpBookingId] = useState(null);
+  const [otpInput, setOtpInput] = useState('');
+  const [otpError, setOtpError] = useState('');
+  const [submittingOtp, setSubmittingOtp] = useState(false);
+
   const fetchData = async () => {
     try {
       const [profileRes, bookingsRes] = await Promise.all([
@@ -36,21 +42,45 @@ const WorkerDashboard = () => {
   };
 
   const handleStatusUpdate = async (bookingId, status) => {
+    if (status === 'Completed') {
+      setOtpBookingId(bookingId);
+      setOtpInput('');
+      setOtpError('');
+      return;
+    }
+
     try {
-      const payload = { status };
-
-      if (status === 'Completed') {
-        const enteredOtp = window.prompt(
-          'Enter the 4-digit Completion PIN from the household:'
-        );
-        if (!enteredOtp) return;
-        payload.otp = enteredOtp.trim();
-      }
-
-      await API.patch(`/bookings/${bookingId}/status`, payload);
+      await API.patch(`/bookings/${bookingId}/status`, { status });
       fetchData();
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to update booking');
+    }
+  };
+
+  const handleOtpSubmit = async (e) => {
+    e.preventDefault();
+    if (!otpInput.trim()) {
+      setOtpError('Please enter the 4-digit PIN');
+      return;
+    }
+
+    setSubmittingOtp(true);
+    setOtpError('');
+
+    try {
+      await API.patch(`/bookings/${otpBookingId}/status`, {
+        status: 'Completed',
+        otp: otpInput.trim(),
+      });
+      setOtpBookingId(null);
+      setOtpInput('');
+      fetchData();
+    } catch (err) {
+      setOtpError(
+        err.response?.data?.message || 'Invalid 4-digit PIN. Ask the household for their service PIN.'
+      );
+    } finally {
+      setSubmittingOtp(false);
     }
   };
 
@@ -168,6 +198,59 @@ const WorkerDashboard = () => {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* 4-Digit Completion PIN Modal */}
+      {otpBookingId && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl max-w-sm w-full p-6 shadow-xl">
+            <h3 className="text-lg font-bold text-slate-800 mb-1">Verify Job Completion</h3>
+            <p className="text-xs text-slate-500 mb-4">
+              Ask the household for their 4-digit Service Completion PIN to mark this job completed.
+            </p>
+
+            {otpError && (
+              <div className="bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg p-2.5 mb-3">
+                {otpError}
+              </div>
+            )}
+
+            <form onSubmit={handleOtpSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  4-Digit Service PIN
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={otpInput}
+                  onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ''))}
+                  placeholder="e.g. 4829"
+                  required
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-center text-lg font-bold tracking-widest focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOtpBookingId(null)}
+                  className="flex-1 border border-slate-300 py-2 rounded-lg text-sm font-medium text-slate-700 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingOtp}
+                  className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 rounded-lg text-sm cursor-pointer disabled:opacity-50"
+                >
+                  {submittingOtp ? 'Verifying...' : 'Confirm Complete'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

@@ -88,6 +88,7 @@ const MyBookings = () => {
                     {b.status}
                   </span>
                 </div>
+
                 <p className="text-sm text-slate-600">
                   Worker: <span className="font-medium">{b.worker?.name}</span> ({b.worker?.phone})
                 </p>
@@ -95,6 +96,7 @@ const MyBookings = () => {
                   When: {b.scheduledDate} | {b.timeSlot}
                 </p>
                 <p className="text-sm text-slate-500">Address: {b.address}</p>
+
                 {(b.issueDescription || b.notes) && (
                   <p className="text-xs text-slate-400 mt-1">
                     Note: {b.issueDescription || b.notes}
@@ -102,7 +104,7 @@ const MyBookings = () => {
                 )}
 
                 {['Pending', 'Accepted'].includes(b.status) && b.completionOtp && (
-                  <div className="mt-2 inline-flex items-center gap-2 rounded-lg bg-amber-50 border border-amber-300 px-3 py-1 text-xs text-amber-900">
+                  <div className="mt-3 inline-flex items-center gap-2 rounded-lg bg-amber-50 border border-amber-300 px-3 py-1.5 text-xs text-amber-900">
                     <span>Service Completion PIN:</span>
                     <strong className="tracking-widest text-sm font-bold text-amber-700">
                       {b.completionOtp}
@@ -111,7 +113,7 @@ const MyBookings = () => {
                 )}
               </div>
 
-              <div className="flex flex-col justify-between items-end">
+              <div className="flex flex-col justify-between items-end gap-2">
                 <span className="text-lg font-bold text-slate-800">₹{b.amount}</span>
 
                 {b.status === 'Pending' && (
