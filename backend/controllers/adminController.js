@@ -2,6 +2,8 @@ const User = require('../models/User');
 const WorkerProfile = require('../models/WorkerProfile');
 const Booking = require('../models/Booking');
 const Category = require('../models/Category');
+const SosAlert = require('../models/SosAlert');
+const { escapeRegex } = require('../utils/userResponse');
 
 // @desc    Get Admin Dashboard summary counts
 // @route   GET /api/admin/stats
@@ -11,12 +13,24 @@ const getDashboardStats = async (req, res) => {
     const totalWorkers = await User.countDocuments({ role: 'worker' });
     const pendingVerifications = await WorkerProfile.countDocuments({ isVerified: false });
     const totalBookings = await Booking.countDocuments();
+    const activeSos = await SosAlert.countDocuments({ status: { $ne: 'Resolved' } });
+
+    // Demo payment totals grouped by payment type
+    const paymentTotals = await Booking.aggregate([
+      { $unwind: '$payments' },
+      { $group: { _id: '$payments.type', total: { $sum: '$payments.amount' } } },
+    ]);
+    const totalFor = (type) => paymentTotals.find((p) => p._id === type)?.total || 0;
 
     res.json({
       totalHouseholds,
       totalWorkers,
       pendingVerifications,
       totalBookings,
+      activeSos,
+      advanceCollected: totalFor('Advance'),
+      balanceCollected: totalFor('Balance'),
+      refunded: totalFor('Refund'),
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -90,7 +104,9 @@ const createCategory = async (req, res) => {
     const { name, description } = req.body;
     if (!name) return res.status(400).json({ message: 'Category name is required' });
 
-    const exists = await Category.findOne({ name: { $regex: `^${name}$`, $options: 'i' } });
+    const exists = await Category.findOne({
+      name: { $regex: `^${escapeRegex(name)}$`, $options: 'i' },
+    });
     if (exists) return res.status(400).json({ message: 'Category already exists' });
 
     const category = await Category.create({ name, description });
@@ -122,7 +138,24 @@ const deleteCategory = async (req, res) => {
   }
 };
 
+// @desc    Recent bookings with payment info
+// @route   GET /api/admin/bookings
+const getAllBookings = async (req, res) => {
+  try {
+    const bookings = await Booking.find()
+      .select('-completionOtp')
+      .populate('household', 'name phone householdType')
+      .populate('worker', 'name phone')
+      .sort({ createdAt: -1 })
+      .limit(100);
+    res.json(bookings);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
+  getAllBookings,
   getDashboardStats,
   getAllWorkerProfiles,
   verifyWorker,

@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
 import API from '../../api/axios';
+import DemoPaymentModal from '../../components/common/DemoPaymentModal';
+import { paymentStatusColors, balanceDue } from '../../utils/payment';
 
 const statusColors = {
   Pending: 'bg-yellow-100 text-yellow-800',
@@ -18,6 +20,9 @@ const MyBookings = () => {
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [msg, setMsg] = useState('');
+
+  // Demo balance (60%) payment state
+  const [payBooking, setPayBooking] = useState(null);
 
   const fetchBookings = async () => {
     try {
@@ -41,6 +46,16 @@ const MyBookings = () => {
     } catch (err) {
       alert(err.response?.data?.message || 'Could not cancel booking');
     }
+  };
+
+  const handleBalancePayment = async (paymentMethod) => {
+    const { data } = await API.post(`/bookings/${payBooking._id}/pay-balance`, { paymentMethod });
+    return data.payments?.[data.payments.length - 1]?.transactionId;
+  };
+
+  const handleBalanceDone = () => {
+    setPayBooking(null);
+    fetchBookings();
   };
 
   const handleReviewSubmit = async (e) => {
@@ -87,6 +102,15 @@ const MyBookings = () => {
                   >
                     {b.status}
                   </span>
+                  {b.paymentStatus && (
+                    <span
+                      className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+                        paymentStatusColors[b.paymentStatus] || 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {b.paymentStatus === 'Refunded' ? 'Refunded (demo)' : b.paymentStatus}
+                    </span>
+                  )}
                 </div>
 
                 <p className="text-sm text-slate-600">
@@ -114,7 +138,23 @@ const MyBookings = () => {
               </div>
 
               <div className="flex flex-col justify-between items-end gap-2">
-                <span className="text-lg font-bold text-slate-800">₹{b.amount}</span>
+                <div className="text-right">
+                  <span className="text-lg font-bold text-slate-800">₹{b.amount}</span>
+                  {b.advanceAmount > 0 && (
+                    <p className="text-[11px] text-slate-500">
+                      Advance ₹{b.advanceAmount} · Balance ₹{b.balanceAmount}
+                    </p>
+                  )}
+                </div>
+
+                {b.status === 'Completed' && balanceDue(b) > 0 && (
+                  <button
+                    onClick={() => setPayBooking(b)}
+                    className="text-xs bg-green-600 hover:bg-green-700 text-white font-semibold px-3 py-1.5 rounded-lg cursor-pointer"
+                  >
+                    Pay Balance ₹{balanceDue(b)}
+                  </button>
+                )}
 
                 {b.status === 'Pending' && (
                   <button
@@ -137,6 +177,25 @@ const MyBookings = () => {
             </div>
           ))}
         </div>
+      )}
+
+      {/* Demo 60% balance payment */}
+      {payBooking && (
+        <DemoPaymentModal
+          title="Pay Remaining Balance"
+          payAmount={balanceDue(payBooking)}
+          rows={[
+            { label: 'Service charge', value: `₹${payBooking.amount}` },
+            {
+              label: 'Advance paid',
+              value: `- ₹${payBooking.paymentStatus === 'Advance Paid' ? payBooking.advanceAmount : 0}`,
+            },
+            { label: 'Balance due now', value: `₹${balanceDue(payBooking)}`, strong: true },
+          ]}
+          onPay={handleBalancePayment}
+          onClose={() => setPayBooking(null)}
+          onDone={handleBalanceDone}
+        />
       )}
 
       {/* Review Modal */}

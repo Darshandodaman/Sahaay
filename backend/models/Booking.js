@@ -1,5 +1,21 @@
 const mongoose = require('mongoose');
 
+const paymentSchema = new mongoose.Schema(
+  {
+    type: {
+      type: String,
+      enum: ['Advance', 'Balance', 'Refund'],
+      required: true,
+    },
+    amount: { type: Number, required: true },
+    method: { type: String, default: 'UPI' }, // UPI | Card | Cash (demo only)
+    transactionId: { type: String, required: true },
+    isDemo: { type: Boolean, default: true },
+    paidAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
 const bookingSchema = new mongoose.Schema(
   {
     household: {
@@ -45,11 +61,26 @@ const bookingSchema = new mongoose.Schema(
       enum: ['Pending', 'Accepted', 'Rejected', 'Completed', 'Cancelled'],
       default: 'Pending',
     },
-    // Add this inside your bookingSchema object in backend/models/Booking.js
     completionOtp: {
       type: String,
       required: true,
     },
+
+    // ---- Demo payments: 40% advance at booking, 60% balance after completion ----
+    advanceAmount: {
+      type: Number,
+      default: 0,
+    },
+    balanceAmount: {
+      type: Number,
+      default: 0,
+    },
+    paymentStatus: {
+      type: String,
+      enum: ['Unpaid', 'Advance Paid', 'Fully Paid', 'Refunded'],
+      default: 'Unpaid',
+    },
+    payments: [paymentSchema],
   },
   { timestamps: true }
 );

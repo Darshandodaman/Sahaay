@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import API from '../../api/axios';
+import { paymentStatusColors } from '../../utils/payment';
 
 const WorkerDashboard = () => {
   const [profile, setProfile] = useState(null);
@@ -154,7 +155,19 @@ const WorkerDashboard = () => {
                   <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
                     {b.status}
                   </span>
+                  {b.paymentStatus && (
+                    <span
+                      className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+                        paymentStatusColors[b.paymentStatus] || 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {b.paymentStatus}
+                    </span>
+                  )}
                 </div>
+                {b.household?.householdType && (
+                  <p className="text-sm text-slate-600">Home Type: {b.household.householdType}</p>
+                )}
                 <p className="text-sm text-slate-600">Phone: {b.household?.phone}</p>
                 <p className="text-sm text-slate-600">
                   Date & Slot: <span className="font-medium">{b.scheduledDate}</span> ({b.timeSlot})
@@ -168,7 +181,14 @@ const WorkerDashboard = () => {
               </div>
 
               <div className="flex flex-col justify-between items-end gap-2">
-                <span className="text-lg font-bold text-slate-800">₹{b.amount}</span>
+                <div className="text-right">
+                  <span className="text-lg font-bold text-slate-800">₹{b.amount}</span>
+                  {b.advanceAmount > 0 && (
+                    <p className="text-[11px] text-slate-500">
+                      Advance ₹{b.advanceAmount} · Balance ₹{b.balanceAmount}
+                    </p>
+                  )}
+                </div>
 
                 {b.status === 'Pending' && (
                   <div className="flex gap-2">

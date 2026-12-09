@@ -5,12 +5,14 @@ const {
   getMyWorkerProfile,
   toggleAvailability,
   getVerifiedWorkers,
+  getWorkerCategories,
 } = require('../controllers/workerController');
 const { protect } = require('../middleware/authMiddleware');
 const { authorizeRoles } = require('../middleware/roleMiddleware');
 
 // Public/Household discovery route
 router.get('/', getVerifiedWorkers);
+router.get('/categories', getWorkerCategories);
 
 // Worker-only routes
 router.post('/profile', protect, authorizeRoles('worker'), upsertWorkerProfile);

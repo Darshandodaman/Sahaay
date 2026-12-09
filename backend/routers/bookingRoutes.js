@@ -5,6 +5,7 @@ const {
   getMyBookings,
   getBookedSlots,
   updateBookingStatus,
+  payBalance,
 } = require('../controllers/bookingController');
 const { protect } = require('../middleware/authMiddleware');
 
@@ -19,5 +20,6 @@ router.post('/', protect, householdOnly, createBooking);
 router.get('/my', protect, getMyBookings);
 router.get('/booked-slots/:workerId', protect, getBookedSlots);
 router.patch('/:id/status', protect, updateBookingStatus);
+router.post('/:id/pay-balance', protect, householdOnly, payBalance);
 
 module.exports = router;

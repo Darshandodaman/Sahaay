@@ -1,7 +1,21 @@
 const Booking = require('../models/Booking');
 const WorkerProfile = require('../models/WorkerProfile');
+const { splitAmount, demoTransactionId, normalizeMethod } = require('../utils/demoPayment');
 
-// @desc    Create a new booking (Household only) with double-booking check & 4-digit OTP
+// If a booking ends without the job happening, mark the demo advance as refunded
+const refundAdvanceIfPaid = (booking) => {
+  if (booking.paymentStatus !== 'Advance Paid') return;
+  booking.payments.push({
+    type: 'Refund',
+    amount: booking.advanceAmount,
+    method: booking.payments.find((p) => p.type === 'Advance')?.method || 'UPI',
+    transactionId: demoTransactionId('RFD'),
+  });
+  booking.paymentStatus = 'Refunded';
+};
+
+// @desc    Create a new booking (Household only) with double-booking check, 4-digit OTP
+//          and a DEMO 40% advance payment (booking is only created once the advance is "paid")
 // @route   POST /api/bookings
 const createBooking = async (req, res) => {
   try {
@@ -47,6 +61,10 @@ const createBooking = async (req, res) => {
     // 2. Generate 4-digit OTP for job completion verification
     const completionOtp = Math.floor(1000 + Math.random() * 9000).toString();
 
+    // 3. Demo advance payment (40%) - no real money moves
+    const { total, advance, balance } = splitAmount(workerProfile.hourlyRate);
+    const paymentMethod = normalizeMethod(req.body.paymentMethod);
+
     const booking = await Booking.create({
       household: req.user._id,
       worker: workerProfile.user._id,
@@ -57,8 +75,19 @@ const createBooking = async (req, res) => {
       address,
       notes,
       issueDescription: notes,
-      amount: workerProfile.hourlyRate,
+      amount: total,
       completionOtp,
+      advanceAmount: advance,
+      balanceAmount: balance,
+      paymentStatus: 'Advance Paid',
+      payments: [
+        {
+          type: 'Advance',
+          amount: advance,
+          method: paymentMethod,
+          transactionId: demoTransactionId('ADV'),
+        },
+      ],
     });
 
     res.status(201).json(booking);
@@ -80,7 +109,7 @@ const getMyBookings = async (req, res) => {
 
     const bookings = await Booking.find(filter)
       .select(selectFields)
-      .populate('household', 'name phone address')
+      .populate('household', 'name phone address householdType')
       .populate('worker', 'name phone')
       .populate('category', 'name')
       .sort({ createdAt: -1 });
@@ -137,8 +166,30 @@ const updateBookingStatus = async (req, res) => {
     const isHouseholdOwner = booking.household.toString() === req.user._id.toString();
     const isAssignedWorker = booking.worker.toString() === req.user._id.toString();
 
-    if (!isHouseholdOwner && !isAssignedWorker && req.user.role !== 'admin') {
+    const isAdmin = req.user.role === 'admin';
+
+    if (!isHouseholdOwner && !isAssignedWorker && !isAdmin) {
       return res.status(403).json({ message: 'Not authorized to update this booking' });
+    }
+
+    if (!isAdmin) {
+      // Finished bookings can't be changed (except by admin)
+      if (['Completed', 'Rejected', 'Cancelled'].includes(booking.status)) {
+        return res.status(400).json({ message: `Booking is already ${booking.status}` });
+      }
+      // Households may only cancel; workers accept / reject / complete
+      if (isHouseholdOwner && !isAssignedWorker && status !== 'Cancelled') {
+        return res.status(403).json({ message: 'Households can only cancel a booking' });
+      }
+      if (isAssignedWorker && !['Accepted', 'Rejected', 'Completed'].includes(status)) {
+        return res.status(403).json({ message: 'Workers can only accept, reject or complete a booking' });
+      }
+      if (status === 'Completed' && booking.status !== 'Accepted') {
+        return res.status(400).json({ message: 'Only accepted bookings can be completed' });
+      }
+      if (status === 'Accepted' && booking.status !== 'Pending') {
+        return res.status(400).json({ message: 'Only pending bookings can be accepted' });
+      }
     }
 
     // Require 4-digit OTP from household when worker marks job Completed
@@ -151,6 +202,48 @@ const updateBookingStatus = async (req, res) => {
     }
 
     booking.status = status;
+    if (['Cancelled', 'Rejected'].includes(status)) {
+      refundAdvanceIfPaid(booking);
+    }
+    await booking.save();
+
+    const result = booking.toObject();
+    if (req.user.role === 'worker') delete result.completionOtp;
+    res.json(result);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Pay the remaining 60% balance after the job is completed (DEMO payment)
+// @route   POST /api/bookings/:id/pay-balance
+const payBalance = async (req, res) => {
+  try {
+    const booking = await Booking.findById(req.params.id);
+    if (!booking) {
+      return res.status(404).json({ message: 'Booking not found' });
+    }
+    if (booking.household.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'Only the household who booked can pay' });
+    }
+    if (booking.status !== 'Completed') {
+      return res.status(400).json({ message: 'Balance can be paid only after the job is completed' });
+    }
+    if (booking.paymentStatus === 'Fully Paid') {
+      return res.status(400).json({ message: 'This booking is already fully paid' });
+    }
+
+    // Older bookings (made before payments existed) pay the full amount now
+    const amountDue =
+      booking.paymentStatus === 'Advance Paid' ? booking.balanceAmount : booking.amount;
+
+    booking.payments.push({
+      type: 'Balance',
+      amount: amountDue,
+      method: normalizeMethod(req.body.paymentMethod),
+      transactionId: demoTransactionId('BAL'),
+    });
+    booking.paymentStatus = 'Fully Paid';
     await booking.save();
 
     res.json(booking);
@@ -161,6 +254,7 @@ const updateBookingStatus = async (req, res) => {
 
 module.exports = {
   createBooking,
+  payBalance,
   getMyBookings,
   getBookedSlots,
   updateBookingStatus,

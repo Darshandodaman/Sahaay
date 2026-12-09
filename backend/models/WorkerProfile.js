@@ -13,6 +13,16 @@ const workerProfileSchema = new mongoose.Schema(
       required: true,
       trim: true, // e.g., Electrician, Plumber, Cleaner
     },
+    workType: {
+      type: String,
+      enum: ['Full-time', 'Part-time', 'One-time Visit'],
+      default: 'One-time Visit',
+    },
+    skillLevel: {
+      type: String,
+      enum: ['Helper', 'Skilled', 'Expert'],
+      default: 'Skilled',
+    },
     bio: {
       type: String,
       default: '',

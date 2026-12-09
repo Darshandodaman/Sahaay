@@ -2,6 +2,8 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import ProtectedRoute from './routes/ProtectedRoute';
 import Navbar from './components/common/Navbar';
+import SosButton from './components/common/SosButton';
+import Assistant from './components/assistant/Assistant';
 
 import Home from './pages/public/Home';
 import Login from './pages/auth/Login';
@@ -70,6 +72,8 @@ function App() {
               }
             />
           </Routes>
+          <SosButton />
+          <Assistant />
         </div>
       </BrowserRouter>
     </AuthProvider>

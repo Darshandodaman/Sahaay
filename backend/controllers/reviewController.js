@@ -2,6 +2,18 @@ const Review = require('../models/Review');
 const Booking = require('../models/Booking');
 const WorkerProfile = require('../models/WorkerProfile');
 
+// Recompute a worker's average rating & review count from all of their reviews
+const recalculateWorkerRating = async (workerUserId) => {
+  const reviews = await Review.find({ worker: workerUserId });
+  const avg = reviews.length
+    ? reviews.reduce((sum, item) => sum + item.rating, 0) / reviews.length
+    : 0;
+  await WorkerProfile.findOneAndUpdate(
+    { user: workerUserId },
+    { ratingAverage: Number(avg.toFixed(1)), totalReviews: reviews.length }
+  );
+};
+
 // @desc    Add a review for a completed booking
 // @route   POST /api/reviews
 const addReview = async (req, res) => {
@@ -11,6 +23,12 @@ const addReview = async (req, res) => {
     const booking = await Booking.findById(bookingId);
     if (!booking) {
       return res.status(404).json({ message: 'Booking not found' });
+    }
+    if (booking.household.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'You can only review your own bookings' });
+    }
+    if (booking.status !== 'Completed') {
+      return res.status(400).json({ message: 'You can review only after the job is completed' });
     }
 
     const existingReview = await Review.findOne({ booking: bookingId });
@@ -27,26 +45,8 @@ const addReview = async (req, res) => {
       comment: comment || '',
     });
 
-    // Update worker average rating & review count
-    const reviews = await Review.find({ worker: booking.worker });
-    const avgRating =
-      reviews.reduce((sum, item) => sum + item.rating, 0) / reviews.length;
-
-    const workerProfileId = booking.workerProfile || req.body.workerProfileId;
-    if (workerProfileId) {
-      await WorkerProfile.findByIdAndUpdate(workerProfileId, {
-        rating: Number(avgRating.toFixed(1)),
-        numReviews: reviews.length,
-      });
-    } else {
-      await WorkerProfile.findOneAndUpdate(
-        { user: booking.worker },
-        {
-          rating: Number(avgRating.toFixed(1)),
-          numReviews: reviews.length,
-        }
-      );
-    }
+    // Update worker average rating & review count (fields that exist on WorkerProfile)
+    await recalculateWorkerRating(booking.worker);
 
     res.status(201).json(review);
   } catch (error) {
@@ -71,6 +71,7 @@ const getWorkerReviews = async (req, res) => {
 };
 
 module.exports = {
+  recalculateWorkerRating,
   addReview,
   getWorkerReviews,
 };

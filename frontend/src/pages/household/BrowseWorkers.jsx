@@ -1,6 +1,22 @@
 import { useState, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import API from '../../api/axios';
+import { useAuth } from '../../context/AuthContext';
+import DemoPaymentModal from '../../components/common/DemoPaymentModal';
+import { splitAmount, ADVANCE_PERCENT } from '../../utils/payment';
+import { WORK_TYPES, SKILL_LEVELS } from '../../utils/types';
+
+const SORT_OPTIONS = ['rating', 'price_low', 'price_high', 'experience', 'reviews', 'newest', 'nearest'];
+
+// How many words of the household's address appear in the worker's service area
+const areaMatchScore = (workerArea, address) => {
+  const words = String(address || '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length > 2);
+  const area = String(workerArea || '').toLowerCase();
+  return words.reduce((score, word) => (area.includes(word) ? score + 1 : score), 0);
+};
 
 const TIME_SLOTS = [
   '09:00 AM - 11:00 AM',
@@ -12,15 +28,22 @@ const TIME_SLOTS = [
 
 const BrowseWorkers = () => {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const [searchParams] = useSearchParams();
   const [workers, setWorkers] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Search, Filter & Sort state
+  // Search, Filter & Sort state (can be pre-filled from the URL, e.g. by the assistant)
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedCity, setSelectedCity] = useState('');
+  const [selectedWorkType, setSelectedWorkType] = useState('');
+  const [selectedSkill, setSelectedSkill] = useState('');
   const [sortBy, setSortBy] = useState('rating');
+
+  // Demo advance payment step
+  const [showPayment, setShowPayment] = useState(false);
 
   // Booking modal state
   const [selectedWorker, setSelectedWorker] = useState(null);
@@ -57,6 +80,23 @@ const BrowseWorkers = () => {
     };
     fetchInitialData();
   }, []);
+
+  // Apply filters passed in the URL (?category=Plumber&q=Vidyanagar&sort=price_low ...),
+  // e.g. when the assistant opens this page. Done during render when the URL changes.
+  const searchKey = searchParams.toString();
+  const [appliedSearchKey, setAppliedSearchKey] = useState('');
+  if (searchKey && searchKey !== appliedSearchKey) {
+    setAppliedSearchKey(searchKey);
+    const workType = searchParams.get('workType');
+    const skill = searchParams.get('skill');
+    const sort = searchParams.get('sort');
+    setSelectedCategory(searchParams.get('category') || '');
+    setSearchQuery(searchParams.get('q') || '');
+    setSelectedCity('');
+    setSelectedWorkType(WORK_TYPES.includes(workType) ? workType : '');
+    setSelectedSkill(SKILL_LEVELS.includes(skill) ? skill : '');
+    setSortBy(SORT_OPTIONS.includes(sort) ? sort : 'rating');
+  }
 
   // Fetch booked slots whenever worker or date changes
   useEffect(() => {
@@ -122,9 +162,12 @@ const BrowseWorkers = () => {
         const bio = (w.bio || '').toLowerCase();
         const q = searchQuery.toLowerCase().trim();
 
-        const matchesCategory = !selectedCategory || catName === selectedCategory;
+        const matchesCategory =
+          !selectedCategory || (catName || '').toLowerCase() === selectedCategory.toLowerCase();
         const matchesCity =
           !selectedCity || workerCity.toLowerCase() === selectedCity.toLowerCase();
+        const matchesWorkType = !selectedWorkType || w.workType === selectedWorkType;
+        const matchesSkill = !selectedSkill || w.skillLevel === selectedSkill;
         const matchesQuery =
           !q ||
           name.includes(q) ||
@@ -132,14 +175,24 @@ const BrowseWorkers = () => {
           workerCity.toLowerCase().includes(q) ||
           (catName || '').toLowerCase().includes(q);
 
-        return matchesCategory && matchesCity && matchesQuery;
+        return matchesCategory && matchesCity && matchesWorkType && matchesSkill && matchesQuery;
       })
       .sort((a, b) => {
+        const byRating = (b.rating || 0) - (a.rating || 0) || (b.numReviews || 0) - (a.numReviews || 0);
         if (sortBy === 'price_low') return (a.hourlyRate || 0) - (b.hourlyRate || 0);
+        if (sortBy === 'price_high') return (b.hourlyRate || 0) - (a.hourlyRate || 0);
         if (sortBy === 'experience') return (b.experience || 0) - (a.experience || 0);
-        return (b.rating || 0) - (a.rating || 0);
+        if (sortBy === 'reviews') return (b.numReviews || 0) - (a.numReviews || 0) || byRating;
+        if (sortBy === 'newest') return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+        if (sortBy === 'nearest') {
+          return (
+            areaMatchScore(b.location, user?.address) - areaMatchScore(a.location, user?.address) ||
+            byRating
+          );
+        }
+        return byRating;
       });
-  }, [workers, searchQuery, selectedCategory, selectedCity, sortBy]);
+  }, [workers, searchQuery, selectedCategory, selectedCity, selectedWorkType, selectedSkill, sortBy, user]);
 
   const openBookingModal = (worker) => {
     setSelectedWorker(worker);
@@ -168,32 +221,43 @@ const BrowseWorkers = () => {
     }
   };
 
-  const handleBookingSubmit = async (e) => {
+  // Step 1: validate the form, then open the demo payment window for the 40% advance
+  const handleBookingSubmit = (e) => {
     e.preventDefault();
     if (bookedSlots.includes(bookingData.timeSlot)) {
       setBookingError('This time slot is already booked. Please choose another slot.');
       return;
     }
-
     setBookingError('');
-    setBookingLoading(true);
+    setShowPayment(true);
+  };
 
+  // Step 2: the booking is created together with the (demo) advance payment
+  const handleAdvancePayment = async (paymentMethod) => {
+    setBookingLoading(true);
     try {
-      await API.post('/bookings', {
+      const { data } = await API.post('/bookings', {
         workerProfileId: selectedWorker._id,
         scheduledDate: bookingData.scheduledDate,
         timeSlot: bookingData.timeSlot,
         address: bookingData.address,
         issueDescription: bookingData.issueDescription,
+        paymentMethod,
       });
-
-      setSelectedWorker(null);
-      navigate('/household/bookings');
-    } catch (err) {
-      setBookingError(err.response?.data?.message || 'Booking failed');
+      return data.payments?.[0]?.transactionId;
     } finally {
       setBookingLoading(false);
     }
+  };
+
+  const handlePaymentDone = () => {
+    setShowPayment(false);
+    setSelectedWorker(null);
+    navigate('/household/bookings');
+  };
+
+  const handlePaymentBack = () => {
+    setShowPayment(false);
   };
 
   const todayStr = new Date().toISOString().split('T')[0];
@@ -208,7 +272,7 @@ const BrowseWorkers = () => {
       </div>
 
       {/* Search, Category, City & Sort Bar */}
-      <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 mb-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 mb-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         <input
           type="text"
           value={searchQuery}
@@ -244,13 +308,43 @@ const BrowseWorkers = () => {
         </select>
 
         <select
+          value={selectedWorkType}
+          onChange={(e) => setSelectedWorkType(e.target.value)}
+          className="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"
+        >
+          <option value="">All Work Types</option>
+          {WORK_TYPES.map((t) => (
+            <option key={t} value={t}>
+              {t}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={selectedSkill}
+          onChange={(e) => setSelectedSkill(e.target.value)}
+          className="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"
+        >
+          <option value="">All Skill Levels</option>
+          {SKILL_LEVELS.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
+
+        <select
           value={sortBy}
           onChange={(e) => setSortBy(e.target.value)}
           className="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"
         >
           <option value="rating">Sort: Highest Rated</option>
           <option value="price_low">Sort: Lowest Price</option>
+          <option value="price_high">Sort: Highest Price</option>
           <option value="experience">Sort: Most Experienced</option>
+          <option value="reviews">Sort: Most Reviews</option>
+          <option value="newest">Sort: Newest Workers</option>
+          <option value="nearest">Sort: Nearest to My Address</option>
         </select>
       </div>
 
@@ -278,9 +372,21 @@ const BrowseWorkers = () => {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <h3 className="text-lg font-bold text-slate-800">{workerName}</h3>
-                      <span className="inline-block mt-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                        {catName}
-                      </span>
+                      <div className="flex flex-wrap gap-1.5 mt-1">
+                        <span className="inline-block text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                          {catName}
+                        </span>
+                        {worker.skillLevel && (
+                          <span className="inline-block text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                            {worker.skillLevel}
+                          </span>
+                        )}
+                        {worker.workType && (
+                          <span className="inline-block text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                            {worker.workType}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <button
@@ -332,6 +438,22 @@ const BrowseWorkers = () => {
                 : selectedWorker.category}{' '}
               • ₹{selectedWorker.hourlyRate}/visit
             </p>
+
+            {(() => {
+              const { advance, balance } = splitAmount(selectedWorker.hourlyRate);
+              return (
+                <div className="grid grid-cols-2 gap-2 mb-4 text-xs">
+                  <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2">
+                    <p className="text-amber-800">Pay now ({ADVANCE_PERCENT}%)</p>
+                    <p className="text-sm font-bold text-amber-900">₹{advance}</p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                    <p className="text-slate-500">After work ({100 - ADVANCE_PERCENT}%)</p>
+                    <p className="text-sm font-bold text-slate-800">₹{balance}</p>
+                  </div>
+                </div>
+              );
+            })()}
 
             {bookingError && (
               <div className="bg-amber-50 border border-amber-300 text-amber-900 text-xs rounded-lg p-2.5 mb-3">
@@ -421,13 +543,34 @@ const BrowseWorkers = () => {
                   disabled={bookingLoading || bookedSlots.includes(bookingData.timeSlot)}
                   className="flex-1 bg-amber-500 hover:bg-amber-600 text-slate-950 font-semibold py-2 rounded-lg text-sm cursor-pointer disabled:opacity-50"
                 >
-                  {bookingLoading ? 'Booking...' : 'Confirm Booking'}
+                  {bookingLoading
+                    ? 'Booking...'
+                    : `Pay ₹${splitAmount(selectedWorker.hourlyRate).advance} & Book`}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+
+      {/* Demo 40% advance payment */}
+      {selectedWorker && showPayment && (() => {
+        const { total, advance, balance } = splitAmount(selectedWorker.hourlyRate);
+        return (
+          <DemoPaymentModal
+            title={`Pay ${ADVANCE_PERCENT}% Advance`}
+            payAmount={advance}
+            rows={[
+              { label: 'Service charge', value: `₹${total}` },
+              { label: `Advance now (${ADVANCE_PERCENT}%)`, value: `₹${advance}`, strong: true },
+              { label: `Balance after work (${100 - ADVANCE_PERCENT}%)`, value: `₹${balance}` },
+            ]}
+            onPay={handleAdvancePayment}
+            onClose={handlePaymentBack}
+            onDone={handlePaymentDone}
+          />
+        );
+      })()}
 
       {/* Worker Reviews Modal */}
       {reviewsWorker && (

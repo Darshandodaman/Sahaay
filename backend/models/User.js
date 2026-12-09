@@ -7,6 +7,13 @@ const userSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    // Optional login name (used by the seeded Admin account; email also works)
+    username: {
+      type: String,
+      trim: true,
+      unique: true,
+      sparse: true,
+    },
     email: {
       type: String,
       required: true,
@@ -29,6 +36,12 @@ const userSchema = new mongoose.Schema(
     },
     address: {
       type: String,
+      default: '',
+    },
+    // Household type (only meaningful for role = household)
+    householdType: {
+      type: String,
+      enum: ['Apartment', 'Independent House', 'Villa', 'PG / Hostel', 'Office / Shop', ''],
       default: '',
     },
     isBlocked: {

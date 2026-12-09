@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import API from '../../api/axios';
 import { CheckCircle, Clock } from 'lucide-react';
+import { WORK_TYPES, SKILL_LEVELS } from '../../utils/types';
 
 const WorkerProfile = () => {
   const [formData, setFormData] = useState({
@@ -9,6 +10,8 @@ const WorkerProfile = () => {
     experienceYears: 0,
     hourlyRate: '',
     serviceArea: '',
+    workType: 'One-time Visit',
+    skillLevel: 'Skilled',
   });
   const [categories, setCategories] = useState([]);
   const [isVerified, setIsVerified] = useState(false);
@@ -31,6 +34,8 @@ const WorkerProfile = () => {
           experienceYears: data.experienceYears || 0,
           hourlyRate: data.hourlyRate || '',
           serviceArea: data.serviceArea || '',
+          workType: data.workType || 'One-time Visit',
+          skillLevel: data.skillLevel || 'Skilled',
         });
       })
       .catch(() => {});
@@ -135,6 +140,38 @@ const WorkerProfile = () => {
                 onChange={(e) => setFormData({ ...formData, experienceYears: e.target.value })}
                 className="w-full border border-slate-300 rounded-lg px-3 py-2"
               />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Work Type</label>
+              <select
+                value={formData.workType}
+                onChange={(e) => setFormData({ ...formData, workType: e.target.value })}
+                className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              >
+                {WORK_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Skill Level</label>
+              <select
+                value={formData.skillLevel}
+                onChange={(e) => setFormData({ ...formData, skillLevel: e.target.value })}
+                className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              >
+                {SKILL_LEVELS.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 

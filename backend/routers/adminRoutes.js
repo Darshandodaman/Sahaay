@@ -9,6 +9,7 @@ const {
   createCategory,
   getCategories,
   deleteCategory,
+  getAllBookings,
 } = require('../controllers/adminController');
 const { protect } = require('../middleware/authMiddleware');
 const { authorizeRoles } = require('../middleware/roleMiddleware');
@@ -20,6 +21,7 @@ router.get('/categories', getCategories);
 router.get('/stats', protect, authorizeRoles('admin'), getDashboardStats);
 router.get('/workers', protect, authorizeRoles('admin'), getAllWorkerProfiles);
 router.patch('/workers/:id/verify', protect, authorizeRoles('admin'), verifyWorker);
+router.get('/bookings', protect, authorizeRoles('admin'), getAllBookings);
 router.get('/users', protect, authorizeRoles('admin'), getAllUsers);
 router.patch('/users/:id/block', protect, authorizeRoles('admin'), toggleBlockUser);
 router.post('/categories', protect, authorizeRoles('admin'), createCategory);

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { HOUSEHOLD_TYPES } from '../../utils/types';
 
 const Register = () => {
   const [formData, setFormData] = useState({
@@ -10,6 +11,7 @@ const Register = () => {
     phone: '',
     address: '',
     role: 'household',
+    householdType: 'Apartment',
   });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -62,6 +64,24 @@ const Register = () => {
               <option value="worker">Worker (Offer Services)</option>
             </select>
           </div>
+
+          {formData.role === 'household' && (
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Home Type</label>
+              <select
+                name="householdType"
+                value={formData.householdType}
+                onChange={handleChange}
+                className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:border-amber-500"
+              >
+                {HOUSEHOLD_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Full Name</label>
